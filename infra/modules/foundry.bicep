@@ -41,9 +41,11 @@ resource project 'Microsoft.CognitiveServices/accounts/projects@2025-06-01' = {
   }
 }
 
+// Serialized after the project: parallel writes to the account fail with RequestConflict.
 resource chat 'Microsoft.CognitiveServices/accounts/deployments@2025-06-01' = {
   parent: account
   name: chatModelName
+  dependsOn: [ project ]
   sku: {
     name: 'GlobalStandard'
     capacity: chatCapacity
