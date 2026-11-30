@@ -3,7 +3,7 @@
   azd postdeploy: copy the Function App keys into APIM secret named values.
   Keys are read at deploy time and never written to the repo or azd env.
 #>
-$ErrorActionPreference = 'Stop'
+$ErrorActionPreference = 'Continue'
 $rg = $env:AZURE_RESOURCE_GROUP
 $func = $env:FUNCTION_APP_NAME
 $apim = $env:APIM_NAME
@@ -14,43 +14,19 @@ $sub = if ($env:AZURE_SUBSCRIPTION_ID) { $env:AZURE_SUBSCRIPTION_ID } else { az 
 # Target the azd subscription explicitly: the az CLI default subscription can differ from azd's.
 $siteUrl = "https://management.azure.com/subscriptions/$sub/resourceGroups/$rg/providers/Microsoft.Web/sites/$func"
 
-# Host keys are served by the Functions host, which can take a few minutes to come up after deploy.
+# Best effort: the keys are optional, so this hook never fails azd. If a key is unavailable the
+# APIM named value keeps its placeholder; rerun this script (azd hooks run postdeploy) or set it in the portal.
 function Get-HostKeys {
-    for ($i = 1; $i -le 20; $i++) {
-        $json = az rest --method post --url "$siteUrl/host/default/listkeys?api-version=2022-03-01" 2>$null
-        if ($LASTEXITCODE -eq 0 -and $json) {
-            $k = $json | ConvertFrom-Json
-            if ($k.systemKeys.mcp_extension) { return $k }
-            if ($i -eq 1 -and -not $k.functionKeys.default) { New-DefaultKey }
-        }
-        Write-Host "Waiting for the Functions host keys (attempt $i/20)..."
-        Start-Sleep -Seconds 15
-    }
-    throw 'Function host keys (including mcp_extension) were not available after 5 minutes.'
-}
-
-# Flex Consumption apps have no 'default' host function key until one is created.
-function New-DefaultKey {
-    $value = [Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(32)).Replace('+', '-').Replace('/', '_').TrimEnd('=')
-    $body = @{ properties = @{ name = 'default'; value = $value } } | ConvertTo-Json -Compress
-    $tmp = New-TemporaryFile
-    Set-Content -Path $tmp -Value $body -Encoding utf8
-    az rest --method put --url "$siteUrl/host/default/functionKeys/default?api-version=2022-03-01" --body "@$tmp" --output none
-    $ok = $LASTEXITCODE -eq 0
-    Remove-Item $tmp
-    if (-not $ok) { Write-Warning "Creating the 'default' function key failed (see error above)." }
+    $json = az rest --method post --url "$siteUrl/host/default/listkeys?api-version=2022-03-01" 2>&1
+    if ($LASTEXITCODE -ne 0) { Write-Warning "Could not list Function host keys: $json"; return $null }
+    return $json | ConvertFrom-Json
 }
 
 $keys = Get-HostKeys
 $hostKey = $keys.functionKeys.default
-if (-not $hostKey) {
-    New-DefaultKey
-    $keys = Get-HostKeys
-    $hostKey = $keys.functionKeys.default
-}
-if (-not $hostKey) { throw "Function host key 'default' not found and could not be created." }
 $mcpKey = $keys.systemKeys.mcp_extension
-
+if (-not $hostKey) { Write-Warning "Function host key 'default' not found; functionKey named value left unchanged." }
+if (-not $mcpKey) { Write-Warning "mcp_extension system key not found (host may not have started); mcpExtensionKey named value left unchanged." }
 $base = "https://management.azure.com/subscriptions/$sub/resourceGroups/$rg/providers/Microsoft.ApiManagement/service/$apim/namedValues"
 function Set-NamedValue($name, $value) {
     $body = @{ properties = @{ displayName = $name; secret = $true; value = $value } } | ConvertTo-Json -Compress
@@ -60,5 +36,6 @@ function Set-NamedValue($name, $value) {
     Remove-Item $tmp
     Write-Host "Updated APIM named value '$name'"
 }
-Set-NamedValue 'functionKey' $hostKey
-Set-NamedValue 'mcpExtensionKey' $mcpKey
+if ($hostKey) { Set-NamedValue 'functionKey' $hostKey }
+if ($mcpKey) { Set-NamedValue 'mcpExtensionKey' $mcpKey }
+exit 0

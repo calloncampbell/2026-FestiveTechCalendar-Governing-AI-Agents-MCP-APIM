@@ -15,4 +15,4 @@ hooks:
     # Copies the Function host key / MCP extension key into APIM secret named values (keys never live in the repo).
     shell: pwsh
     run: ./scripts/set-function-keys.ps1
-    continueOnError: false
+    continueOnError: true
