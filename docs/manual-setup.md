@@ -69,15 +69,25 @@ Create **Azure Managed Redis** (Balanced B0 or larger) with the **RediSearch** m
 
 ### 3.1 APIM model connection (required for governance)
 Without this, agent inference bypasses APIM and `llm-token-limit`, content safety, the cache, and token metrics never see agent traffic.
-1. Foundry portal > your project > **Management center / Connected resources > New connection > API Management** (AI gateway).
-2. Base URL: `https://<apim>.azure-api.net/santa-model` (Azure OpenAI deployment-based style; Foundry appends `/deployments/<name>/chat/completions`). Auth: APIM subscription key of `elf-agent`, or project managed identity if you configured APIM for it. Add model `gpt-4.1-mini` (static list), deployment-in-path on, `api-version` e.g. `2024-10-21`.
+> **Portal note:** the new Foundry UI cannot create APIM connections (Manage > Gateways is read-only and shows the APIM instance only). Create the connection with ARM/Bicep instead; the `az rest` call below is the verified path. Samples: <https://github.com/microsoft-foundry/foundry-samples/tree/main/infrastructure/infrastructure-setup-bicep/01-connections/apim>
+
+1. Create a project connection with category `ApiManagement` (`PUT .../accounts/<foundry>/projects/<project>/connections/apim-santa-model?api-version=2025-04-01-preview`) with this body (values from `azd env get-values`; key from `az rest --method post --url <apim-id>/subscriptions/elf-agent/listSecrets?api-version=2024-05-01`):
+   ```json
+   { "properties": { "category": "ApiManagement", "target": "https://<apim>.azure-api.net/santa-model",
+     "authType": "ApiKey", "isSharedToAll": false, "credentials": { "key": "<elf-agent key>" },
+     "metadata": { "deploymentInPath": "true", "inferenceAPIVersion": "2024-10-21",
+       "models": "[{\"name\":\"gpt-4.1-mini\",\"properties\":{\"model\":{\"name\":\"gpt-4.1-mini\",\"version\":\"2025-04-14\",\"format\":\"OpenAI\"}}}]",
+       "authConfig": "{\"type\":\"api_key\",\"name\":\"api-key\",\"format\":\"{api_key}\"}" } } }
+   ```
+   The `santa-model` API reads the key from the `api-key` header, hence `authConfig`.
+2. Details: `https://<apim>.azure-api.net/santa-model` (Azure OpenAI deployment-based style; Foundry appends `/deployments/<name>/chat/completions`). Auth: APIM subscription key of `elf-agent`, or project managed identity if you configured APIM for it. Add model `gpt-4.1-mini` (static list), deployment-in-path on, `api-version` e.g. `2024-10-21`.
 3. The agent's model becomes `<connection-name>/<model>`.
 
 Reference: <https://learn.microsoft.com/azure/foundry/agents/how-to/ai-gateway> and <https://learn.microsoft.com/azure/foundry/configuration/enable-ai-api-management-gateway-portal>
 
 ### 3.2 MCP tool connection (identity)
 **Primary:** a project connection of type *Custom keys / MCP* using **project managed identity** (audience = `jwtAudience`). In Entra, create an app registration whose App ID URI is `jwtAudience`, define the app role `Workshop.Invoke`, and assign that role to the Foundry **project** managed identity (service principal). APIM's `validate-jwt` then enforces audience and role.
-**Fallback:** set `MCP_AUTH_MODE=key` and store the `elf-agent` subscription key (header `Ocp-Apim-Subscription-Key`) in the connection. Never configure both; the API's *subscription required* flag follows the mode so only one applies.
+**Fallback (the default; verified):** `MCP_AUTH_MODE=key`. Create one connection per MCP server with `PUT .../projects/<project>/connections/<name>?api-version=2025-04-01-preview` and body `{ "properties": { "category": "RemoteTool", "target": "<MCP URL>", "authType": "CustomKeys", "isSharedToAll": false, "credentials": { "keys": { "Ocp-Apim-Subscription-Key": "<elf-agent key>" } }, "metadata": { "type": "custom_MCP" } } }`. Used here: `santa-naughty-nice-mcp` (`/naughty-nice-mcp/mcp`) and `santa-sleigh-mcp` (`/sleigh-mcp/mcp`); pass the names as `APIM_MCP_CONNECTION` / `APIM_SLEIGH_MCP_CONNECTION`. Never configure both; the API's *subscription required* flag follows the mode so only one applies.
 Reference: <https://learn.microsoft.com/azure/foundry/agents/how-to/tools/model-context-protocol>
 
 ### 3.3 Create the Elf agent in the portal
@@ -109,5 +119,7 @@ Set env vars, then `dotnet run --project src/SantaWorkshop.Agent -- <mode> ["pro
 6. Pin versions that worked: Functions worker/extension packages are pinned in `src/SantaWorkshop.Functions/*.csproj`; Bicep API versions in `infra/modules/*.bicep` (MCP APIs use `2025-09-01-preview`).
 
 ## 5. Known unverified items
+
+Observed on a live deployment: `azd provision` alone re-puts the `functionKey` / `mcpExtensionKey` named values with placeholders, so MCP `tools/call` returns an empty body until `azd hooks run postdeploy` (or `azd deploy` / `azd up`) refills them. The `santa-existing-mcp` server answered `initialize` itself with an empty tool list and returned 404 on `tools/call`, although the Function's native MCP endpoint works directly; APIM requires an external MCP server to speak protocol `2025-06-18` or later and the Functions extension reported `2025-03-26` (cause unconfirmed).
 
 Not deployed by the authors: Bicep deployment end-to-end, `type: 'mcp'` APIs and `apis/tools` in Bicep, backend `credentials.managedIdentity`, Responses-vs-chat-completions routing of the Foundry APIM connection, and a live `func start` run (local Core Tools launched the worker with the machine's .NET runtime, which lacked .NET 11).
