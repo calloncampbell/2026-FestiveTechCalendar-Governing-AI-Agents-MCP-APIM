@@ -18,7 +18,7 @@ param embeddingDeployment string = ''
 
 @description('Primary: validate-jwt with the Foundry project managed identity. Fallback: APIM subscription key.')
 @allowed(['jwt', 'key'])
-param mcpAuthMode string = 'jwt'
+param mcpAuthMode string = 'key'
 @description('App ID URI (audience) of the Entra app registration that represents the Santa MCP gateway.')
 param jwtAudience string = 'api://santa-workshop-mcp'
 param jwtRequiredRole string = 'Workshop.Invoke'

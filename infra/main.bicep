@@ -13,9 +13,9 @@ param publisherEmail string
 
 param publisherName string = 'Santa Workshop IT'
 
-@description('Primary MCP auth: project managed identity + validate-jwt. Fallback: APIM subscription key.')
+@description('MCP auth: APIM subscription key (default, quick demo) or project managed identity + validate-jwt.')
 @allowed(['jwt', 'key'])
-param mcpAuthMode string = 'jwt'
+param mcpAuthMode string = 'key'
 
 @description('Audience (App ID URI) expected by validate-jwt.')
 param jwtAudience string = 'api://santa-workshop-mcp'
