@@ -12,18 +12,44 @@ if (-not ($rg -and $func -and $apim)) { throw 'Run via azd (needs AZURE_RESOURCE
 $sub = if ($env:AZURE_SUBSCRIPTION_ID) { $env:AZURE_SUBSCRIPTION_ID } else { az account show --query id -o tsv }
 
 # Target the azd subscription explicitly: the az CLI default subscription can differ from azd's.
-$keys = az functionapp keys list --subscription $sub -g $rg -n $func -o json | ConvertFrom-Json
+$siteUrl = "https://management.azure.com/subscriptions/$sub/resourceGroups/$rg/providers/Microsoft.Web/sites/$func"
+
+# Host keys are served by the Functions host, which can take a few minutes to come up after deploy.
+function Get-HostKeys {
+    for ($i = 1; $i -le 20; $i++) {
+        $json = az rest --method post --url "$siteUrl/host/default/listkeys?api-version=2022-03-01" 2>$null
+        if ($LASTEXITCODE -eq 0 -and $json) {
+            $k = $json | ConvertFrom-Json
+            if ($k.systemKeys.mcp_extension) { return $k }
+            if ($i -eq 1 -and -not $k.functionKeys.default) { New-DefaultKey }
+        }
+        Write-Host "Waiting for the Functions host keys (attempt $i/20)..."
+        Start-Sleep -Seconds 15
+    }
+    throw 'Function host keys (including mcp_extension) were not available after 5 minutes.'
+}
+
+# Flex Consumption apps have no 'default' host function key until one is created.
+function New-DefaultKey {
+    $value = [Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(32)).Replace('+', '-').Replace('/', '_').TrimEnd('=')
+    $body = @{ properties = @{ name = 'default'; value = $value } } | ConvertTo-Json -Compress
+    $tmp = New-TemporaryFile
+    Set-Content -Path $tmp -Value $body -Encoding utf8
+    az rest --method put --url "$siteUrl/host/default/functionKeys/default?api-version=2022-03-01" --body "@$tmp" --output none
+    $ok = $LASTEXITCODE -eq 0
+    Remove-Item $tmp
+    if (-not $ok) { Write-Warning "Creating the 'default' function key failed (see error above)." }
+}
+
+$keys = Get-HostKeys
 $hostKey = $keys.functionKeys.default
 if (-not $hostKey) {
-    # Flex Consumption apps have no 'default' host function key until one is created.
-    az functionapp keys set --subscription $sub -g $rg -n $func --key-type functionKeys --key-name default --output none
-    if ($LASTEXITCODE -ne 0) { throw "Could not create the 'default' function key." }
-    $keys = az functionapp keys list --subscription $sub -g $rg -n $func -o json | ConvertFrom-Json
+    New-DefaultKey
+    $keys = Get-HostKeys
     $hostKey = $keys.functionKeys.default
 }
 if (-not $hostKey) { throw "Function host key 'default' not found and could not be created." }
 $mcpKey = $keys.systemKeys.mcp_extension
-if (-not $mcpKey) { throw 'mcp_extension system key not found. Deploy the app first and make sure the host has started once.' }
 
 $base = "https://management.azure.com/subscriptions/$sub/resourceGroups/$rg/providers/Microsoft.ApiManagement/service/$apim/namedValues"
 function Set-NamedValue($name, $value) {
