@@ -422,10 +422,21 @@ resource productExisting 'Microsoft.ApiManagement/service/products/apis@2024-05-
   name: existingMcp.name
 }
 
+// In key mode the MCP servers call these REST APIs, which require a subscription, so they must be in the product.
+resource productNaughtyRest 'Microsoft.ApiManagement/service/products/apis@2024-05-01' = if (keyMode) {
+  parent: product
+  name: naughtyNiceApi.name
+}
+
+resource productSleighRest 'Microsoft.ApiManagement/service/products/apis@2024-05-01' = if (keyMode) {
+  parent: product
+  name: sleighApi.name
+}
+
 resource elfSubscription 'Microsoft.ApiManagement/service/subscriptions@2024-05-01' = {
   parent: apim
   name: 'elf-agent'
-  dependsOn: [ productModel, productNaughty, productSleigh, productExisting ]
+  dependsOn: [ productModel, productNaughty, productSleigh, productExisting, productNaughtyRest, productSleighRest ]
   properties: {
     displayName: 'Elf agent'
     scope: product.id

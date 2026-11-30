@@ -1,10 +1,11 @@
-<Project Sdk="Azure.Functions.Sdk/1.0.1">
+﻿<Project Sdk="Azure.Functions.Sdk/1.0.1">
   <!-- .NET 11 isolated worker: https://learn.microsoft.com/azure/azure-functions/dotnet-isolated-process-guide#net-11 -->
   <PropertyGroup>
     <TargetFramework>net11.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>SantaWorkshop.Functions</RootNamespace>
+    <UserSecretsId>07980ab4-65e5-4099-866f-736f862fca06</UserSecretsId>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.Azure.Functions.Worker" Version="2.52.0" />
