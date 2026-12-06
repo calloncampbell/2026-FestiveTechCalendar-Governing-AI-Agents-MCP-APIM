@@ -93,13 +93,13 @@ int RunAgent(bool directMode, string userPrompt)
     else
     {
         // Governed: auth (project managed identity or subscription key) lives in the Foundry project connection.
-        // Naughty-Nice and Sleigh are separate MCP servers; the existing-MCP beat sets only APIM_MCP_URL.
-        var connection = Env("APIM_MCP_CONNECTION");
-        tools.Add(CreateApimTool("santa-naughty-nice", Env("APIM_MCP_URL"), connection));
-        var sleighUrl = Opt("APIM_SLEIGH_MCP_URL");
+        // Naughty-Nice and Sleigh are separate MCP servers; the existing-MCP beat sets only APIM_MCP_NAUGHTY_NICE_URL.
+        var connection = Env("APIM_MCP_NAUGHTY_NICE_CONNECTION");
+        tools.Add(CreateApimTool("santa-naughty-nice", Env("APIM_MCP_NAUGHTY_NICE_URL"), connection));
+        var sleighUrl = Opt("APIM_MCP_SLEIGH_URL");
         if (!string.IsNullOrWhiteSpace(sleighUrl))
         {
-            var sleighConnection = Opt("APIM_SLEIGH_MCP_CONNECTION") ?? connection;
+            var sleighConnection = Opt("APIM_MCP_SLEIGH_CONNECTION") ?? connection;
             tools.Add(CreateApimTool("santa-sleigh", sleighUrl, sleighConnection));
         }
     }
@@ -160,7 +160,7 @@ bool Approve(string toolName)
 // This is deterministic and independent of how an LLM chooses to call tools.
 async Task<int> RunFloodAsync()
 {
-    var url = Env("APIM_MCP_URL");
+    var url = Env("APIM_MCP_NAUGHTY_NICE_URL");
     var count = int.Parse(Env("FLOOD_COUNT", "30"));
     using var http = new HttpClient();
 
