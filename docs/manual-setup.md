@@ -87,7 +87,7 @@ Reference: <https://learn.microsoft.com/azure/foundry/agents/how-to/ai-gateway> 
 
 ### 3.2 MCP tool connection (identity)
 **Primary:** a project connection of type *Custom keys / MCP* using **project managed identity** (audience = `jwtAudience`). In Entra, create an app registration whose App ID URI is `jwtAudience`, define the app role `Workshop.Invoke`, and assign that role to the Foundry **project** managed identity (service principal). APIM's `validate-jwt` then enforces audience and role.
-**Fallback (the default; verified):** `MCP_AUTH_MODE=key`. Create one connection per MCP server with `PUT .../projects/<project>/connections/<name>?api-version=2025-04-01-preview` and body `{ "properties": { "category": "RemoteTool", "target": "<MCP URL>", "authType": "CustomKeys", "isSharedToAll": false, "credentials": { "keys": { "Ocp-Apim-Subscription-Key": "<elf-agent key>" } }, "metadata": { "type": "custom_MCP" } } }`. Used here: `santa-naughty-nice-mcp` (`/naughty-nice-mcp/mcp`) and `santa-sleigh-mcp` (`/sleigh-mcp/mcp`); pass the names as `APIM_MCP_CONNECTION` / `APIM_SLEIGH_MCP_CONNECTION`. Never configure both; the API's *subscription required* flag follows the mode so only one applies.
+**Fallback (the default; verified):** `MCP_AUTH_MODE=key`. Create one connection per MCP server with `PUT .../projects/<project>/connections/<name>?api-version=2025-04-01-preview` and body `{ "properties": { "category": "RemoteTool", "target": "<MCP URL>", "authType": "CustomKeys", "isSharedToAll": false, "credentials": { "keys": { "Ocp-Apim-Subscription-Key": "<elf-agent key>" } }, "metadata": { "type": "custom_MCP" } } }`. Used here: `santa-naughty-nice-mcp` (`/naughty-nice-mcp/mcp`) and `santa-sleigh-mcp` (`/sleigh-mcp/mcp`); pass the names as `APIM_MCP_NAUGHTY_NICE_CONNECTION` / `APIM_MCP_SLEIGH_CONNECTION`. Never configure both; the API's *subscription required* flag follows the mode so only one applies.
 Reference: <https://learn.microsoft.com/azure/foundry/agents/how-to/tools/model-context-protocol>
 
 ### 3.3 Create the Elf agent in the portal
@@ -105,15 +105,15 @@ dotnet user-secrets set AGENT_MODEL "<apim-connection>/<model>" --project src/Sa
 dotnet user-secrets list --project src/SantaWorkshop.Agent
 ```
 
-Environment variables with the same names still work and take precedence over user secrets. For the existing-MCP beat (no Sleigh server), run `dotnet user-secrets remove APIM_SLEIGH_MCP_URL --project src/SantaWorkshop.Agent` (and unset the env var if set).
+Environment variables with the same names still work and take precedence over user secrets. For the existing-MCP beat (no Sleigh server), run `dotnet user-secrets remove APIM_MCP_SLEIGH_URL --project src/SantaWorkshop.Agent` (and unset the env var if set).
 
 | Variable | Used by |
 | --- | --- |
 | `FOUNDRY_PROJECT_ENDPOINT` | all agent modes |
 | `AGENT_MODEL` | `mcp`, `injection` (`<apim-connection>/<model>`) |
 | `DIRECT_MODEL`, `DIRECT_MCP_URL`, `DIRECT_MCP_KEY` | `direct` |
-| `APIM_MCP_URL`, `APIM_MCP_CONNECTION` | `mcp`, `injection` (Naughty-Nice MCP server) |
-| `APIM_SLEIGH_MCP_URL`, `APIM_SLEIGH_MCP_CONNECTION` (defaults to `APIM_MCP_CONNECTION`) | `mcp`, `injection`: optional second MCP server, needed for the lookup-and-schedule prompt. Leave unset for the existing-MCP beat |
+| `APIM_MCP_NAUGHTY_NICE_URL`, `APIM_MCP_NAUGHTY_NICE_CONNECTION` | `mcp`, `injection` (Naughty-Nice MCP server) |
+| `APIM_MCP_SLEIGH_URL`, `APIM_MCP_SLEIGH_CONNECTION` (defaults to `APIM_MCP_NAUGHTY_NICE_CONNECTION`) | `mcp`, `injection`: optional second MCP server, needed for the lookup-and-schedule prompt. Leave unset for the existing-MCP beat |
 | `APIM_SUBSCRIPTION_KEY` *or* `APIM_AUDIENCE` | `flood` (bounded burst; key or bearer token) |
 | `FLOOD_COUNT` | `flood` (default 30) |
 
