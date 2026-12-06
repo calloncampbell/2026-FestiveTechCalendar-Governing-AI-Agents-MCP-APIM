@@ -5,6 +5,7 @@ using Azure.AI.Projects;
 using Azure.AI.Projects.Agents;
 using Azure.Core;
 using Azure.Identity;
+using Microsoft.Extensions.Configuration;
 using OpenAI.Responses;
 
 // Santa's Workshop "Elf" agent client.
@@ -24,9 +25,17 @@ const string Instructions =
 var mode = args.Length > 0 ? args[0].ToLowerInvariant() : "mcp";
 var prompt = args.Length > 1 ? args[1] : mode == "injection" ? InjectionPrompt : DefaultPrompt;
 
+// Settings come from user secrets (dotnet user-secrets), overridden by environment variables.
+var config = new ConfigurationBuilder()
+    .AddUserSecrets(typeof(Program).Assembly, optional: true)
+    .AddEnvironmentVariables()
+    .Build();
+
+string? Opt(string name) => config[name];
+
 string Env(string name, string? fallback = null) =>
-    Environment.GetEnvironmentVariable(name) ?? fallback
-    ?? throw new InvalidOperationException($"Set the {name} environment variable (see docs/manual-setup.md).");
+    Opt(name) ?? fallback
+    ?? throw new InvalidOperationException($"Set {name} via user secrets or an environment variable (see docs/manual-setup.md).");
 
 try
 {
@@ -68,7 +77,7 @@ int RunAgent(bool directMode, string userPrompt)
     // For the governed path the model must be the APIM connection model, e.g. "<apim-connection>/<model>",
     // so inference flows through APIM (token limits, content safety, cache, metrics).
     // https://learn.microsoft.com/azure/foundry/agents/how-to/ai-gateway
-    var model = directMode ? Environment.GetEnvironmentVariable("DIRECT_MODEL") ?? Env("AGENT_MODEL") : Env("AGENT_MODEL");
+    var model = directMode ? Opt("DIRECT_MODEL") ?? Env("AGENT_MODEL") : Env("AGENT_MODEL");
 
     List<McpTool> tools = [];
     if (directMode)
@@ -87,10 +96,10 @@ int RunAgent(bool directMode, string userPrompt)
         // Naughty-Nice and Sleigh are separate MCP servers; the existing-MCP beat sets only APIM_MCP_URL.
         var connection = Env("APIM_MCP_CONNECTION");
         tools.Add(CreateApimTool("santa-naughty-nice", Env("APIM_MCP_URL"), connection));
-        var sleighUrl = Environment.GetEnvironmentVariable("APIM_SLEIGH_MCP_URL");
+        var sleighUrl = Opt("APIM_SLEIGH_MCP_URL");
         if (!string.IsNullOrWhiteSpace(sleighUrl))
         {
-            var sleighConnection = Environment.GetEnvironmentVariable("APIM_SLEIGH_MCP_CONNECTION") ?? connection;
+            var sleighConnection = Opt("APIM_SLEIGH_MCP_CONNECTION") ?? connection;
             tools.Add(CreateApimTool("santa-sleigh", sleighUrl, sleighConnection));
         }
     }
@@ -155,7 +164,7 @@ async Task<int> RunFloodAsync()
     var count = int.Parse(Env("FLOOD_COUNT", "30"));
     using var http = new HttpClient();
 
-    if (Environment.GetEnvironmentVariable("APIM_SUBSCRIPTION_KEY") is { Length: > 0 } key)
+    if (Opt("APIM_SUBSCRIPTION_KEY") is { Length: > 0 } key)
     {
         http.DefaultRequestHeaders.Add("Ocp-Apim-Subscription-Key", key);
     }
