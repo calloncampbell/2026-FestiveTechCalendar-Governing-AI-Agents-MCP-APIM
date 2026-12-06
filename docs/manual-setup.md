@@ -97,7 +97,15 @@ Reference: <https://learn.microsoft.com/azure/foundry/agents/how-to/tools/model-
 4. Beat 1 only (ungoverned): add an **OpenAPI tool** pointing at the Function's OpenAPI (direct Function URL + function key). <https://learn.microsoft.com/azure/foundry/agents/how-to/tools/openapi> The console app's `direct` mode does the same via the Function's native MCP URL instead.
 
 ### 3.4 Console agent (code path)
-Set env vars, then `dotnet run --project src/SantaWorkshop.Agent -- <mode> ["prompt"]`:
+Store settings as user secrets (kept outside the repo), then `dotnet run --project src/SantaWorkshop.Agent -- <mode> ["prompt"]`:
+
+```powershell
+dotnet user-secrets set FOUNDRY_PROJECT_ENDPOINT "<endpoint>" --project src/SantaWorkshop.Agent
+dotnet user-secrets set AGENT_MODEL "<apim-connection>/<model>" --project src/SantaWorkshop.Agent
+dotnet user-secrets list --project src/SantaWorkshop.Agent
+```
+
+Environment variables with the same names still work and take precedence over user secrets. For the existing-MCP beat (no Sleigh server), run `dotnet user-secrets remove APIM_SLEIGH_MCP_URL --project src/SantaWorkshop.Agent` (and unset the env var if set).
 
 | Variable | Used by |
 | --- | --- |
