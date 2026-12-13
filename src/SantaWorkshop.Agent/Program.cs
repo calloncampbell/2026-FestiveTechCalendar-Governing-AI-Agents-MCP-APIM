@@ -1,5 +1,6 @@
 using System.Net.Http.Headers;
 using System.Text;
+using System.Text.Json;
 using Azure.AI.Extensions.OpenAI;
 using Azure.AI.Projects;
 using Azure.AI.Projects.Agents;
@@ -41,8 +42,8 @@ try
 {
     return mode switch
     {
-        "direct" => RunAgent(directMode: true, prompt),
-        "mcp" or "injection" => RunAgent(directMode: false, prompt),
+        "direct" => await RunAgentAsync(directMode: true, prompt),
+        "mcp" or "injection" => await RunAgentAsync(directMode: false, prompt),
         "flood" => await RunFloodAsync(),
         _ => Usage()
     };
@@ -69,7 +70,89 @@ static McpTool CreateApimTool(string label, string url, string connectionId)
     return tool;
 }
 
-int RunAgent(bool directMode, string userPrompt)
+static ResponseTool[] CreateDirectFunctionTools() =>
+[
+    // Local function tools that call the Function App REST API directly (no MCP, no APIM).
+    // https://learn.microsoft.com/azure/foundry/agents/how-to/tools/function-calling?pivots=csharp
+    ResponseTool.CreateFunctionTool(
+        functionName: "getKidByName",
+        functionDescription: "Look up one child's Nice/Naughty/Undecided status, niceScore and region by first name or full name.",
+        functionParameters: BinaryData.FromString("""
+            {"type":"object","properties":{"name":{"type":"string","description":"Child's first name or full name, e.g. 'Timmy' or 'Timmy Thompson'."}},"required":["name"]}
+            """),
+        strictModeEnabled: false),
+    ResponseTool.CreateFunctionTool(
+        functionName: "listKids",
+        functionDescription: "List children page by page (max 50 per page). Optionally filter by status (Nice, Naughty, Undecided).",
+        functionParameters: BinaryData.FromString("""
+            {"type":"object","properties":{"status":{"type":"string","enum":["Nice","Naughty","Undecided"]},"page":{"type":"integer","minimum":1},"pageSize":{"type":"integer","minimum":1,"maximum":50}}}
+            """),
+        strictModeEnabled: false),
+    ResponseTool.CreateFunctionTool(
+        functionName: "listSlots",
+        functionDescription: "List Christmas Eve sleigh delivery slots, optionally filtered by region (NA-EAST, NA-WEST, EUROPE, APAC).",
+        functionParameters: BinaryData.FromString("""
+            {"type":"object","properties":{"region":{"type":"string","enum":["NA-EAST","NA-WEST","EUROPE","APAC"]}}}
+            """),
+        strictModeEnabled: false),
+    ResponseTool.CreateFunctionTool(
+        functionName: "scheduleDelivery",
+        functionDescription: "Schedule a gift delivery for a Nice-list child into a delivery slot.",
+        functionParameters: BinaryData.FromString("""
+            {"type":"object","properties":{"kidId":{"type":"string"},"slotId":{"type":"string"}},"required":["kidId","slotId"]}
+            """),
+        strictModeEnabled: false)
+];
+
+static async Task<string> InvokeDirectFunctionAsync(HttpClient http, string baseUrl, FunctionCallResponseItem call)
+{
+    using var doc = JsonDocument.Parse(string.IsNullOrWhiteSpace(call.FunctionArguments.ToString()) ? "{}" : call.FunctionArguments.ToString());
+    var root = doc.RootElement;
+    string? Str(string prop) => root.TryGetProperty(prop, out var el) && el.ValueKind == JsonValueKind.String ? el.GetString() : null;
+    int? Int(string prop) => root.TryGetProperty(prop, out var el) && el.TryGetInt32(out var v) ? v : null;
+
+    HttpMethod method;
+    string path;
+    HttpContent? content = null;
+
+    switch (call.FunctionName)
+    {
+        case "getKidByName":
+            method = HttpMethod.Get;
+            path = $"/kids/{Uri.EscapeDataString(Str("name") ?? "")}";
+            break;
+        case "listKids":
+            method = HttpMethod.Get;
+            List<string> q = [];
+            if (Str("status") is { Length: > 0 } status) q.Add($"status={Uri.EscapeDataString(status)}");
+            if (Int("page") is int page) q.Add($"page={page}");
+            if (Int("pageSize") is int pageSize) q.Add($"pageSize={pageSize}");
+            path = q.Count > 0 ? "/kids?" + string.Join("&", q) : "/kids";
+            break;
+        case "listSlots":
+            method = HttpMethod.Get;
+            path = Str("region") is { Length: > 0 } region ? $"/slots?region={Uri.EscapeDataString(region)}" : "/slots";
+            break;
+        case "scheduleDelivery":
+            method = HttpMethod.Post;
+            path = "/deliveries";
+            content = new StringContent(
+                JsonSerializer.Serialize(new { kidId = Str("kidId"), slotId = Str("slotId") }),
+                Encoding.UTF8,
+                "application/json");
+            break;
+        default:
+            return JsonSerializer.Serialize(new { error = "unknown_tool", tool = call.FunctionName });
+    }
+
+    using var req = new HttpRequestMessage(method, baseUrl + path) { Content = content };
+    using var resp = await http.SendAsync(req);
+    var body = await resp.Content.ReadAsStringAsync();
+    Console.WriteLine($"  direct HTTP: {method} {path} -> {(int)resp.StatusCode}");
+    return body;
+}
+
+async Task<int> RunAgentAsync(bool directMode, string userPrompt)
 {
     var credential = new DefaultAzureCredential();
     AIProjectClient project = new(new Uri(Env("FOUNDRY_PROJECT_ENDPOINT")), credential);
@@ -79,16 +162,16 @@ int RunAgent(bool directMode, string userPrompt)
     // https://learn.microsoft.com/azure/foundry/agents/how-to/ai-gateway
     var model = directMode ? Opt("DIRECT_MODEL") ?? Env("AGENT_MODEL") : Env("AGENT_MODEL");
 
-    List<McpTool> tools = [];
+    List<ResponseTool> tools = [];
+    HttpClient? directHttp = null;
+    string? directBaseUrl = null;
     if (directMode)
     {
-        // Beat 1: ungoverned. Agent -> Function native MCP endpoint, no APIM in the path.
-        McpTool direct = ResponseTool.CreateMcpTool(
-            serverLabel: "santa-direct",
-            serverUri: new Uri(Env("DIRECT_MCP_URL")),
-            toolCallApprovalPolicy: new McpToolCallApprovalPolicy(DefaultMcpToolCallApprovalPolicy.AlwaysRequireApproval));
-        direct.Headers["x-functions-key"] = Env("DIRECT_MCP_KEY");
-        tools.Add(direct);
+        // Beat 1: ungoverned. Agent calls the Function App REST API directly with a host key (no MCP, no APIM).
+        directBaseUrl = Env("DIRECT_FUNCTION_URL").TrimEnd('/');
+        directHttp = new HttpClient();
+        directHttp.DefaultRequestHeaders.Add("x-functions-key", Env("DIRECT_FUNCTION_KEY"));
+        tools.AddRange(CreateDirectFunctionTools());
     }
     else
     {
@@ -129,6 +212,12 @@ int RunAgent(bool directMode, string userPrompt)
                     var approved = Approve(request.ToolName);
                     next.InputItems.Add(ResponseItem.CreateMcpApprovalResponseItem(request.Id, approved));
                 }
+                else if (item is FunctionCallResponseItem call && directHttp is not null && directBaseUrl is not null)
+                {
+                    next ??= new CreateResponseOptions { PreviousResponseId = latest.Id };
+                    var output = await InvokeDirectFunctionAsync(directHttp, directBaseUrl, call);
+                    next.InputItems.Add(ResponseItem.CreateFunctionCallOutputItem(call.CallId, output));
+                }
             }
         }
 
@@ -137,6 +226,7 @@ int RunAgent(bool directMode, string userPrompt)
     }
     finally
     {
+        directHttp?.Dispose();
         project.AgentAdministrationClient.DeleteAgentVersion(agent.Name, agent.Version);
     }
 }
