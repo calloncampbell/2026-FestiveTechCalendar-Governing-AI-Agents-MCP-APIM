@@ -15,6 +15,7 @@ Writes (`submitReview`, `scheduleDelivery`) are simulated and stateless: they va
 Setup before going on stage: `docs/manual-setup.md` sections 1-4. Start from `scripts/toggle-policy.ps1 -Beat baseline`.
 
 ```powershell
+# Optional if running in an azd env or a subscription with one APIM instance (toggle-policy.ps1 auto-detects both):
 $t = @{ ResourceGroup = "rg-santa-demo"; ApimName = "<apim name>" }   # azd env get-values
 ```
 
