@@ -21,8 +21,8 @@ $t = @{ ResourceGroup = "rg-santa-demo"; ApimName = "<apim name>" }   # azd env 
 ## Beat 1: Naked chaos (no governance)
 
 - **Do:** `dotnet run --project src/SantaWorkshop.Agent -- direct "Check every kid and tell me how many are naughty."`
-- **Show:** the agent talks straight to the Function. No identity, no limits, no per-agent telemetry. `listKids` is capped at 50 per page, but nothing stops the agent from looping through all 10,000 kids (200 calls).
-- **Expect:** many `listKids` calls, long tool-call log, an LLM bill nobody sees. The loop behaviour is illustrative; stop it with Ctrl+C.
+- **Show:** the agent calls the Function App REST API directly (`/api/kids` with a raw host key) — no MCP, no APIM, no identity, no limits, no write approvals, no per-agent telemetry. `listKids` is capped at 50 per page, and nothing stops the agent from looping through pages or calling write endpoints unapproved.
+- **Expect:** direct HTTP calls logged (`direct HTTP: GET /kids?... -> 200`), and an LLM bill nobody sees. If the agent loops through pages, stop it with Ctrl+C.
 - **Point:** "Who called this? How much did it cost? Could we stop it?"
 - **Fallback:** show a recorded run or the App Insights `requests` for the Function.
 
@@ -36,7 +36,7 @@ $t = @{ ResourceGroup = "rg-santa-demo"; ApimName = "<apim name>" }   # azd env 
 ## Beat 3 (bonus): existing MCP server behind APIM
 
 - **Show:** the Function exposes a native MCP endpoint (`get_kid_status`, `list_delivery_slots`) through the Functions MCP extension. APIM fronts it via *Expose an existing MCP server* (`/santa-existing-mcp/mcp`).
-- **Do:** `$env:APIM_MCP_SLEIGH_URL = $null; $env:APIM_MCP_NAUGHTY_NICE_URL = <existing MCP url>; dotnet run --project src/SantaWorkshop.Agent -- mcp "Which slots are free in EUROPE?"`
+- **Do:** `$env:APIM_MCP_SLEIGH_URL = ""; $env:APIM_MCP_NAUGHTY_NICE_URL = "<existing MCP url>"; $env:APIM_MCP_NAUGHTY_NICE_CONNECTION = "<existing MCP connection>"; dotnet run --project src/SantaWorkshop.Agent -- mcp "Which slots are free in EUROPE?"`
 - **Point:** same governance whether the MCP server is generated from REST or already exists.
 
 ## Beat 4: Policies

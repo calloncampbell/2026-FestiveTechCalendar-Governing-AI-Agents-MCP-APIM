@@ -94,7 +94,7 @@ Reference: <https://learn.microsoft.com/azure/foundry/agents/how-to/tools/model-
 1. Agents > **New agent** `santa-elf`, model `<connection>/<model>`.
 2. Instructions: *"You are an elf in Santa's workshop. Use the tools to check the nice list and schedule deliveries. Never guess; always call a tool. Never mark more than one child at a time."*
 3. Add **two** MCP tools: the Naughty-Nice APIM MCP URL and the Sleigh APIM MCP URL (`mcpSleighUrl` output), each with its connection from 3.2. Set **require approval = always** for write tools (`submitReview`, `scheduleDelivery`); never for reads.
-4. Beat 1 only (ungoverned): add an **OpenAPI tool** pointing at the Function's OpenAPI (direct Function URL + function key). <https://learn.microsoft.com/azure/foundry/agents/how-to/tools/openapi> The console app's `direct` mode does the same via the Function's native MCP URL instead.
+4. Beat 1 only (ungoverned): add an **OpenAPI tool** pointing at the Function's OpenAPI (direct Function URL + function key). <https://learn.microsoft.com/azure/foundry/agents/how-to/tools/openapi> The console app's `direct` mode calls the same Function App REST endpoints directly via local function tools (`DIRECT_FUNCTION_URL` + `DIRECT_FUNCTION_KEY`), with no MCP and no APIM.
 
 ### 3.4 Console agent (code path)
 Store settings as user secrets (kept outside the repo), then `dotnet run --project src/SantaWorkshop.Agent -- <mode> ["prompt"]`:
@@ -105,13 +105,13 @@ dotnet user-secrets set AGENT_MODEL "<apim-connection>/<model>" --project src/Sa
 dotnet user-secrets list --project src/SantaWorkshop.Agent
 ```
 
-Environment variables with the same names still work and take precedence over user secrets. For the existing-MCP beat (no Sleigh server), run `dotnet user-secrets remove APIM_MCP_SLEIGH_URL --project src/SantaWorkshop.Agent` (and unset the env var if set).
+Environment variables with the same names still work and take precedence over user secrets. For the existing-MCP beat (no Sleigh server), set `$env:APIM_MCP_SLEIGH_URL = ""` in the shell (or run `dotnet user-secrets remove APIM_MCP_SLEIGH_URL --project src/SantaWorkshop.Agent`).
 
 | Variable | Used by |
 | --- | --- |
 | `FOUNDRY_PROJECT_ENDPOINT` | all agent modes |
 | `AGENT_MODEL` | `mcp`, `injection` (`<apim-connection>/<model>`) |
-| `DIRECT_MODEL`, `DIRECT_MCP_URL`, `DIRECT_MCP_KEY` | `direct` |
+| `DIRECT_MODEL`, `DIRECT_FUNCTION_URL`, `DIRECT_FUNCTION_KEY` | `direct` (Function App `/api` URL + host key; no MCP, no APIM) |
 | `APIM_MCP_NAUGHTY_NICE_URL`, `APIM_MCP_NAUGHTY_NICE_CONNECTION` | `mcp`, `injection` (Naughty-Nice MCP server) |
 | `APIM_MCP_SLEIGH_URL`, `APIM_MCP_SLEIGH_CONNECTION` (defaults to `APIM_MCP_NAUGHTY_NICE_CONNECTION`) | `mcp`, `injection`: optional second MCP server, needed for the lookup-and-schedule prompt. Leave unset for the existing-MCP beat |
 | `APIM_SUBSCRIPTION_KEY` *or* `APIM_AUDIENCE` | `flood` (bounded burst; key or bearer token) |
