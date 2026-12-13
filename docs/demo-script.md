@@ -45,7 +45,7 @@ $t = @{ ResourceGroup = "rg-santa-demo"; ApimName = "<apim name>" }   # azd env 
 Inspect first: `infra/apim/policies/` has an invariant base (auth, routing, token metrics in fragments) and per-beat additions. Toggling a beat never removes auth or routing.
 
 ### 4a. Identity (401)
-- **Do:** `curl -i -X POST <mcp url> -H "Content-Type: application/json" -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'` with no token.
+- **Do (PowerShell):** `curl.exe -si -X POST "<mcp url>" -H "Content-Type: application/json" -d '{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}'` with no token or subscription key (use `curl.exe` on Windows so PowerShell doesn't invoke the `Invoke-WebRequest` alias).
 - **Expect:** `401 Unauthorized. Santa's list says you are not an elf.` (JWT mode) or `401 Access denied ... subscription key` (key mode).
 - **Then:** run the agent normally, project managed identity token, success.
 
