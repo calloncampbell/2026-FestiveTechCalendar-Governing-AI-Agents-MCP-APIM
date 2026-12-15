@@ -1,0 +1,45 @@
+### APIM ###
+
+@apim_key = {{$dotenv APIM_SUBSCRIPTION_KEY}}
+
+### 4a. Identity (401)
+POST https://apim-santa-er635ebvknqvc.azure-api.net/naughty-nice-mcp/mcp
+Content-Type: application/json
+
+{
+    "jsonrpc":"2.0",
+    "id":1,
+    "method":"tools/list"
+}
+
+
+### 4b. Rate limit (429, "coal in your stocking")
+POST https://apim-santa-er635ebvknqvc.azure-api.net/naughty-nice-mcp/mcp
+Content-Type: application/json
+Ocp-Apim-Subscription-Key: {{apim_key}}
+
+{
+    "jsonrpc":"2.0",
+    "id":1,
+    "method":"tools/list"
+}
+
+
+### 4c Token limit
+POST https://apim-santa-er635ebvknqvc.azure-api.net/santa-model/deployments/gpt-4.1-mini/chat/completions?api-version=2024-10-21
+Content-Type: application/json
+api-Key: {{apim_key}}
+
+{
+    "messages":[
+        {
+            "role":"user",
+            "content":[
+                {
+                    "type":"text",
+                    "text":"Hello, Santa!"
+                }
+            ]
+        }
+    ]
+}

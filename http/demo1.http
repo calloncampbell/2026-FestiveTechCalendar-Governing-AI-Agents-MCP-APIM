@@ -1,0 +1,15 @@
+### Function App ###
+
+@code = {{$dotenv FUNCTION_KEY}}
+
+### Get a list of kids
+GET https://func-santa-er635ebvknqvc.azurewebsites.net/api/kids
+    ?code={{code}}
+
+
+### Get a list of kids who are nice
+GET https://func-santa-er635ebvknqvc.azurewebsites.net/api/kids
+    ?status=nice
+    &code={{code}}
+    &pageSize=50
+    &page=1
